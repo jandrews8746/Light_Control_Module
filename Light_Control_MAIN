@@ -1,0 +1,90 @@
+// Pin assignments
+const int inputPin = 13;  // From optocoupler output (collector)
+const int T1 = 2;         // Blinking light
+const int T2 = 4;         // Steady ON when signal is lost
+const int T3 = 6;         // 5s pulse when signal lost
+const int TI = 8;         // Optional status indicator
+
+// Timing constants
+const unsigned long LOST_TIMEOUT = 1000;  // 1s timeout
+const unsigned long T1_FLASH_MS = 1000;   // 1s blink cycle
+const unsigned long T3_PULSE_MS = 2000;   // 2s pulse
+
+// State variables
+unsigned long lastHighTime = 0;
+unsigned long nowMs = 0;
+bool T2Active = false;
+bool T3Active = false;
+unsigned long T3Start = 0;
+int lastInput = LOW;
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(inputPin, INPUT);
+  pinMode(T1, OUTPUT);
+  pinMode(T2, OUTPUT);
+  pinMode(T3, OUTPUT);
+  pinMode(TI, OUTPUT);
+
+  digitalWrite(T1, LOW);
+  digitalWrite(T2, LOW);
+  digitalWrite(T3, LOW);
+  digitalWrite(TI, HIGH);
+
+  Serial.println("System initialized. HIGH = input detected.");
+}
+
+void loop() {
+  nowMs = millis();
+  int currentInput = digitalRead(inputPin);
+
+  // Input seen
+  if (currentInput == HIGH && lastInput == LOW) {
+    Serial.println("Input signal is now HIGH.");
+  }
+
+  if (currentInput == HIGH) {
+    lastHighTime = nowMs;
+  }
+
+  lastInput = currentInput;
+  bool inputPresent = (nowMs - lastHighTime <= LOST_TIMEOUT);
+
+  if (inputPresent) {
+    // T1 blinking
+    bool blinkState = ((nowMs / (T1_FLASH_MS / 2)) % 2) == 0;
+    digitalWrite(T1, blinkState ? HIGH : LOW);
+
+    // Reset T2/T3
+    if (T2Active || T3Active) {
+      Serial.println("Input restored: turning off T2 and T3.");
+    }
+    T2Active = false;
+    T3Active = false;
+    digitalWrite(T2, LOW);
+    digitalWrite(T3, LOW);
+  } else {
+    // Input lost
+    digitalWrite(T1, LOW);
+
+    if (!T2Active) {
+      T2Active = true;
+      T3Active = true;
+      T3Start = nowMs;
+      Serial.println("Input lost: T2 ON, starting 5s T3 pulse.");
+    }
+
+    digitalWrite(T2, HIGH);
+
+    if (T3Active) {
+      if (nowMs - T3Start <= T3_PULSE_MS) {
+        digitalWrite(T3, HIGH);
+      } else {
+        digitalWrite(T3, LOW);
+        T3Active = false;
+        Serial.println("T3 pulse complete.");
+      }
+    }
+  }
+}
